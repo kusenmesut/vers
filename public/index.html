@@ -601,6 +601,64 @@
         #fiyatlar .plan-note { margin-top:10px; }
     }
 </style>
+<style>
+html.ip-check-pending body > * { visibility: hidden; }
+html.ip-check-pending body { min-height: 100vh; background: #f4f6f9; }
+</style>
+<script>
+(function () {
+    const root = document.documentElement;
+    root.classList.add("ip-check-pending");
+
+    window.siteGeoPromise = fetch("https://ipapi.co/json/", { cache: "no-store" })
+        .then(function (response) {
+            if (!response.ok) throw new Error("IP konum servisi yanıt vermedi.");
+            return response.json();
+        });
+
+    const countryCheck = window.siteGeoPromise
+        .then(function (geoData) {
+            if (!geoData || !geoData.country_code) {
+                throw new Error("IP ülke bilgisi alınamadı.");
+            }
+            return { allowed: geoData.country_code === "TR" };
+        })
+        .catch(function () {
+            // Konum servisi çalışmazsa ziyaretçiyi yanlışlıkla engelleme.
+            return { allowed: true };
+        });
+
+    const timeoutFallback = new Promise(function (resolve) {
+        window.setTimeout(function () {
+            resolve({ allowed: true, timedOut: true });
+        }, 6000);
+    });
+
+    window.siteCountryCheck = Promise.race([countryCheck, timeoutFallback]).then(function (result) {
+        if (result.allowed) {
+            root.classList.remove("ip-check-pending");
+            return result;
+        }
+
+        function showAccessBlock() {
+            if (!document.body || document.getElementById("country-access-block")) return;
+
+            document.body.replaceChildren();
+            const message = document.createElement("main");
+            message.id = "country-access-block";
+            message.setAttribute("role", "alert");
+            message.style.cssText = "box-sizing:border-box;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center;font-family:Arial,sans-serif;color:#263238;background:#f4f6f9";
+            message.innerHTML = "<h1 style=\"margin-bottom:12px\">Erişim kısıtlandı</h1><p>Bu siteye yalnızca Türkiye IP adreslerinden erişilebilir.</p>";
+            document.body.appendChild(message);
+            root.classList.remove("ip-check-pending");
+        }
+
+        if (document.body) showAccessBlock();
+        else document.addEventListener("DOMContentLoaded", showAccessBlock, { once: true });
+        return result;
+    });
+})();
+</script>
 </head>
 <body>
 <div class="lightbox-overlay" id="imageLightbox" onclick="closeLightbox()">
@@ -1005,7 +1063,10 @@
 <script src="assets/js/custom.js"></script>
 <script src="assets/js/canli-tanitim.js"></script>
 <script>
-document.addEventListener("DOMContentLoaded", function() {
+document.addEventListener("DOMContentLoaded", async function() {
+    const countryCheck = await window.siteCountryCheck;
+    if (!countryCheck.allowed) return;
+
 // --- LIGHTBOX (RESİM BÜYÜTME) MANTIĞI - KESİN ÇÖZÜM ---
     const monitorScreen = document.querySelector('.monitor-screen'); // Artık sadece resme değil ekrana odaklanıyoruz
     const monitorImage = document.getElementById('gridMainIcon');
@@ -1184,8 +1245,7 @@ document.addEventListener("DOMContentLoaded", function() {
     // --- İLETİŞİM FORMU MOTORU ---
     async function recordAdvancedVisit() {
         try {
-            const geoResponse = await fetch('https://ipapi.co/json/');
-            const geoData = await geoResponse.json();
+            const geoData = await window.siteGeoPromise;
             const payload = {
                 page: "index",
                 timestamp: new Date().toISOString(),
